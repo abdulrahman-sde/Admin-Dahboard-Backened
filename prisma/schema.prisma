@@ -1,8 +1,3 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
-// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
 generator client {
   provider = "prisma-client-js"
 }
@@ -12,11 +7,499 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// ========================================
+// AUTHENTICATION & USER MANAGEMENT
+// ========================================
+
+enum UserRole {
+  ADMIN
+  USER
+  STAFF
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+// Admin/Staff users who manage the dashboard
 model User {
-  id        String   @id @default(auto()) @map("_id") @db.ObjectId
-  email     String   @unique
-  name      String
-  password  String
+  id       String     @id @default(auto()) @map("_id") @db.ObjectId
+  email    String     @unique
+  name     String
+  password String // Hashed password for admin login
+  role     UserRole   @default(USER)
+  status   UserStatus @default(ACTIVE)
+
+  // Profile Information
+  avatar String?
+  phone  String?
+
+  // Audit Fields
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime? // Soft delete
+  lastLoginAt DateTime?
+
+  @@map("users")
+}
+
+// ========================================
+// CUSTOMER MANAGEMENT (Store Customers)
+// ========================================
+
+enum CustomerStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+}
+
+enum CustomerType {
+  GUEST // Checked out without account
+  REGISTERED // Created account (has userId)
+}
+
+// Customers who purchase products (may or may not have login accounts)
+model Customer {
+  id String @id @default(auto()) @map("_id") @db.ObjectId
+
+  // Basic Info
+  firstName String
+  lastName  String
+  email     String  @unique
+  phone     String?
+  avatar    String?
+
+  // Account Linking (Optional)
+  userId String?      @db.ObjectId // Links to User if customer creates account
+  type   CustomerType @default(GUEST)
+
+  // Address Information
+  addresses CustomerAddress[]
+
+  // Analytics Fields (Denormalized for Performance)
+  totalOrders       Int       @default(0)
+  totalSpent        Float     @default(0)
+  averageOrderValue Float     @default(0)
+  lastOrderDate     DateTime?
+
+  // Segmentation
+  customerTier String         @default("Bronze") // Bronze, Silver, Gold, Platinum
+  status       CustomerStatus @default(ACTIVE)
+
+  // Relations
+  orders Order[]
+
+  // Audit Fields
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+  sessions  Session[]
+
+  @@index([email])
+  @@index([userId])
+  @@index([status])
+  @@index([type])
+  @@index([totalSpent])
+  @@index([createdAt])
+  @@map("customers")
+}
+
+type CustomerAddress {
+  street     String
+  city       String
+  state      String
+  country    String
+  postalCode String
+  isDefault  Boolean @default(false)
+  type       String // "billing" or "shipping"
+}
+
+// ========================================
+// SESSION & VISITOR TRACKING
+// ========================================
+
+enum SessionType {
+  ANONYMOUS // Not logged in
+  CUSTOMER // Logged in customer
+}
+
+// Track all visitors (logged in or anonymous)
+model Session {
+  id String @id @default(auto()) @map("_id") @db.ObjectId
+
+  // Session Identification
+  sessionId String  @unique // UUID stored in cookie/localStorage
+  // Persistent visitor identifier (client-side `visitor_id`), long-lived across sessions
+  visitorId String?
+
+  // User Association
+  customerId String?     @db.ObjectId
+  customer   Customer?   @relation(fields: [customerId], references: [id])
+  type       SessionType @default(ANONYMOUS)
+
+  // Session Data
+  ipAddress String
+  userAgent String
+  country   String?
+  city      String?
+  device    String? // mobile, desktop, tablet
+  browser   String?
+  os        String?
+
+  // Landing & Referral
+  landingPage String?
+  referrer    String?
+  utmSource   String?
+  utmMedium   String?
+  utmCampaign String?
+
+  // Behavior Tracking
+  pageViews Int            @default(0)
+  events    SessionEvent[] // Track user actions
+
+  // Session Duration
+  startedAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+
+  // Conversion
+  converted Boolean @default(false) // Did they make a purchase?
+  orderId   String? @db.ObjectId
+
+  @@index([sessionId])
+  @@index([customerId])
+  @@index([visitorId])
+  @@index([type])
+  @@index([startedAt])
+  @@index([converted])
+  @@map("sessions")
+}
+
+// Track events within a session (pageviews, add to cart, etc.)
+model SessionEvent {
+  id String @id @default(auto()) @map("_id") @db.ObjectId
+
+  sessionId String  @db.ObjectId
+  session   Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  // Event Data
+  eventType String // "page_view", "add_to_cart", "checkout_started", etc.
+  page      String?
+  productId String? @db.ObjectId
+  metadata  Json? // Additional event data
+
+  timestamp DateTime @default(now())
+
+  @@index([sessionId])
+  @@index([eventType])
+  @@index([timestamp])
+  @@map("session_events")
+}
+
+// ========================================
+// ANALYTICS & METRICS (Daily Aggregation)
+// ========================================
+
+// Pre-calculated daily metrics for fast dashboard queries
+model DailyMetrics {
+  id String @id @default(auto()) @map("_id") @db.ObjectId
+
+  date DateTime @unique // YYYY-MM-DD
+
+  // Visitor Metrics (from your screenshot)
+  totalVisits   Int @default(0) // All session starts
+  uniqueVisits  Int @default(0) // Unique sessionIds
+  existingUsers Int @default(0) // Returning visitors
+  newUsers      Int @default(0) // First-time visitors
+
+  // Session Metrics
+  avgSessionDuration     Float @default(0) // In seconds
+  totalPageViews         Int   @default(0)
+  avgPageViewsPerSession Float @default(0)
+
+  // Conversion Metrics
+  conversionRate Float @default(0) // % of sessions that converted
+  cartRate       Float @default(0) // % added to cart
+  checkoutRate   Float @default(0) // % reached checkout
+  purchaseRate   Float @default(0) // % completed purchase
+
+  // Sales Metrics
+  totalSales        Float @default(0)
+  totalOrders       Int   @default(0)
+  averageOrderValue Float @default(0)
+
+  // Sales Goal Tracking
+  salesGoal         Float? // Target for the day/month
+  salesGoalProgress Float  @default(0) // Percentage achieved
+
+  // Customer Metrics
+  newCustomers       Int @default(0)
+  returningCustomers Int @default(0)
+
+  // Product Metrics
+  totalProducts      Int @default(0)
+  inStockProducts    Int @default(0)
+  outOfStockProducts Int @default(0)
+
+  // Order Status Breakdown
+  pendingOrders    Int @default(0)
+  processingOrders Int @default(0)
+  shippedOrders    Int @default(0)
+  deliveredOrders  Int @default(0)
+  canceledOrders   Int @default(0)
+
+  // Geographic Data
+  salesByCountry Json? // { "USA": 30000, "Brazil": 25000, ... }
+
+  // Trend Indicators (vs previous period)
+  visitsChange Float? // % change
+  salesChange  Float? // % change
+  ordersChange Float? // % change
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([date])
+  @@map("daily_metrics")
+}
+
+// Real-time metrics (updated every minute for "Users in last 30 minutes")
+model RealtimeMetrics {
+  id String @id @default(auto()) @map("_id") @db.ObjectId
+
+  timestamp DateTime @default(now())
+
+  // Active users right now
+  activeUsers    Int @default(0)
+  usersPerMinute Int @default(0)
+
+  // Current conversions
+  activeCheckouts Int @default(0)
+
+  @@index([timestamp])
+  @@map("realtime_metrics")
+}
+
+// ========================================
+// PRODUCT CATALOG
+// ========================================
+
+enum ProductStatus {
+  ACTIVE
+  INACTIVE
+  DRAFT
+}
+
+model Category {
+  id          String  @id @default(auto()) @map("_id") @db.ObjectId
+  name        String  @unique
+  slug        String  @unique
+  description String?
+  image       String?
+  parentId    String? @db.ObjectId
+
+  // Nested categories
+  parent   Category?  @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  children Category[] @relation("CategoryHierarchy")
+
+  // Products in this category
+  products Product[]
+
+  sortOrder Int @default(0)
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([slug])
+  @@index([parentId])
+  @@map("categories")
+}
+
+model Product {
+  id String @id @default(auto()) @map("_id") @db.ObjectId
+
+  // Basic Info
+  name        String
+  slug        String @unique
+  sku         String @unique
+  description String
+
+  // Pricing
+  price          Float
+  costPrice      Float?
+  compareAtPrice Float?
+
+  // Inventory
+  stockQuantity     Int @default(0)
+  lowStockThreshold Int @default(10)
+
+  // Media
+  images    String[]
+  thumbnail String?
+
+  // Category
+  categoryId String   @db.ObjectId
+  category   Category @relation(fields: [categoryId], references: [id])
+
+  tags String[]
+
+  // Analytics (Denormalized)
+  totalSales   Int   @default(0)
+  totalRevenue Float @default(0)
+  viewCount    Int   @default(0)
+
+  status     ProductStatus @default(DRAFT)
+  isFeatured Boolean       @default(false)
+
+  orderItems OrderItem[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([slug])
+  @@index([sku])
+  @@index([categoryId])
+  @@index([status])
+  @@index([totalSales])
+  @@map("products")
+}
+
+// ========================================
+// ORDER MANAGEMENT
+// ========================================
+
+enum OrderStatus {
+  PENDING
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELED
+  REFUNDED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  CREDIT_CARD
+  DEBIT_CARD
+  PAYPAL
+  STRIPE
+  CASH_ON_DELIVERY
+}
+
+model Order {
+  id          String @id @default(auto()) @map("_id") @db.ObjectId
+  orderNumber String @unique
+
+  // Customer
+  customerId String   @db.ObjectId
+  customer   Customer @relation(fields: [customerId], references: [id])
+
+  // Session tracking (which session converted)
+  sessionId String?
+
+  // Order Items
+  items OrderItem[]
+
+  // Pricing
+  subtotal    Float
+  taxAmount   Float
+  shippingFee Float
+  discount    Float @default(0)
+  totalAmount Float
+
+  // Status
+  orderStatus   OrderStatus    @default(PENDING)
+  paymentStatus PaymentStatus  @default(PENDING)
+  paymentMethod PaymentMethod?
+
+  // Shipping
+  shippingAddress CustomerAddress?
+  billingAddress  CustomerAddress?
+  trackingNumber  String?
+
+  notes     String?
+  ipAddress String?
+  userAgent String?
+  country   String?
+
+  paidAt      DateTime?
+  shippedAt   DateTime?
+  deliveredAt DateTime?
+  canceledAt  DateTime?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([orderNumber])
+  @@index([customerId])
+  @@index([sessionId])
+  @@index([orderStatus])
+  @@index([paymentStatus])
+  @@index([createdAt])
+  @@index([country])
+  @@map("orders")
+}
+
+model OrderItem {
+  id String @id @default(auto()) @map("_id") @db.ObjectId
+
+  orderId String @db.ObjectId
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  productId String  @db.ObjectId
+  product   Product @relation(fields: [productId], references: [id])
+
+  // Snapshot at time of order
+  productName  String
+  productSku   String
+  productImage String?
+
+  quantity   Int
+  unitPrice  Float
+  totalPrice Float
+
+  createdAt DateTime @default(now())
+
+  @@index([orderId])
+  @@index([productId])
+  @@map("order_items")
+}
+
+// ========================================
+// TRANSACTIONS
+// ========================================
+
+model Transaction {
+  id                String @id @default(auto()) @map("_id") @db.ObjectId
+  transactionNumber String @unique
+
+  orderId    String @db.ObjectId
+  customerId String @db.ObjectId
+
+  amount        Float
+  paymentStatus PaymentStatus
+  paymentMethod PaymentMethod
+
+  gatewayTransactionId String?
+  gatewayResponse      Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([transactionNumber])
+  @@index([orderId])
+  @@index([customerId])
+  @@index([paymentStatus])
+  @@index([createdAt])
+  @@map("transactions")
 }

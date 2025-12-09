@@ -8,7 +8,7 @@ async function main() {
       name: "Demo User",
       password: "hashed_password_here", // TODO: Hash this password
     },
-  });
+  });   
 
   const user2 = await prisma.user.create({
     data: {
