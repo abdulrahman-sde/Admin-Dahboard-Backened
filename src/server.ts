@@ -1,6 +1,7 @@
 import express from "express";
 import dotenv from "dotenv";
-import { authRoutes, userRoutes } from "./routes/index.js";
+import { authRoutes } from "./routes/index.js";
+import { errorHandler } from "./middlewares/error.middleware.js";
 
 dotenv.config();
 
@@ -12,8 +13,10 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 // Routes
-app.use("/api/auth", authRoutes);
-app.use("/api/users", userRoutes);
+app.use("/auth", authRoutes);
+
+// Error Handling Middleware
+app.use(errorHandler);
 
 app.listen(PORT, () => {
   console.log(`🚀 Server running on http://localhost:${PORT}`);

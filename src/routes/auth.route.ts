@@ -1,24 +1,9 @@
 import { Router } from "express";
-import {
-  register,
-  login,
-  logout,
-  getProfile,
-} from "../controllers/auth.controller.js";
-import { authenticate } from "../middlewares/auth.middleware.js";
-import {
-  validateRegister,
-  validateLogin,
-} from "../validators/auth.validator.js";
+import { register } from "../controllers/auth.controller.js";
+import { asyncHandler } from "../utils/asyncHandler.js";
 
 const router = Router();
 
-// Public routes
-router.post("/register", validateRegister, register);
-router.post("/login", validateLogin, login);
-
-// Protected routes
-router.post("/logout", authenticate, logout);
-router.get("/profile", authenticate, getProfile);
+router.post("/register", asyncHandler(register));
 
 export default router;
