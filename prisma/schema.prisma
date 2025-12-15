@@ -8,13 +8,12 @@ datasource db {
 }
 
 // ========================================
-// AUTHENTICATION & USER MANAGEMENT
+// ADMIN USERS (Dashboard Access)
 // ========================================
 
 enum UserRole {
+  SUPER_ADMIN
   ADMIN
-  USER
-  STAFF
 }
 
 enum UserStatus {
@@ -23,14 +22,14 @@ enum UserStatus {
   SUSPENDED
 }
 
-// Admin/Staff users who manage the dashboard
 model User {
-  id       String     @id @default(auto()) @map("_id") @db.ObjectId
-  email    String     @unique
-  name     String
-  password String // Hashed password for admin login
-  role     UserRole   @default(USER)
-  status   UserStatus @default(ACTIVE)
+  id        String     @id @default(auto()) @map("_id") @db.ObjectId
+  email     String     @unique
+  firstName String
+  lastName  String
+  password  String // Hashed password for admin login
+  role      UserRole   @default(ADMIN)
+  status    UserStatus @default(ACTIVE)
 
   // Profile Information
   avatar String?
@@ -49,34 +48,42 @@ model User {
 // CUSTOMER MANAGEMENT (Store Customers)
 // ========================================
 
+enum CustomerRole {
+  GUEST
+  CUSTOMER
+  VIP
+}
+
 enum CustomerStatus {
   ACTIVE
   INACTIVE
-  BLOCKED
+  VIP
 }
 
-enum CustomerType {
-  GUEST // Checked out without account
-  REGISTERED // Created account (has userId)
-}
-
-// Customers who purchase products (may or may not have login accounts)
+// Customers who purchase products (can login with email/password)
 model Customer {
   id String @id @default(auto()) @map("_id") @db.ObjectId
 
   // Basic Info
   firstName String
   lastName  String
-  email     String  @unique
+  email     String  @unique // Required & unique for customer accounts
+  password  String? // Hashed password - null for guest checkouts, set when customer creates account
   phone     String?
   avatar    String?
 
-  // Account Linking (Optional)
-  userId String?      @db.ObjectId // Links to User if customer creates account
-  type   CustomerType @default(GUEST)
+  // Added by admin
+  tags  String[]
+  notes String?
+
+  // Customer Role & Status
+  role          CustomerRole   @default(GUEST)
+  isGuest       Boolean        @default(true) // true = guest checkout, false = registered account
+  emailVerified Boolean        @default(false)
+  status        CustomerStatus @default(ACTIVE)
 
   // Address Information
-  addresses CustomerAddress[]
+  address CustomerAddress?
 
   // Analytics Fields (Denormalized for Performance)
   totalOrders       Int       @default(0)
@@ -84,23 +91,19 @@ model Customer {
   averageOrderValue Float     @default(0)
   lastOrderDate     DateTime?
 
-  // Segmentation
-  customerTier String         @default("Bronze") // Bronze, Silver, Gold, Platinum
-  status       CustomerStatus @default(ACTIVE)
-
   // Relations
   orders Order[]
 
   // Audit Fields
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
-  deletedAt DateTime?
-  sessions  Session[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  deletedAt    DateTime?
+  sessions     Session[]
+  transactions Transaction[]
 
-  @@index([email])
-  @@index([userId])
+  @@index([isGuest])
   @@index([status])
-  @@index([type])
+  @@index([role])
   @@index([totalSpent])
   @@index([createdAt])
   @@map("customers")
@@ -108,12 +111,13 @@ model Customer {
 
 type CustomerAddress {
   street     String
+  address2   String?
   city       String
-  state      String
+  state      String?
   country    String
   postalCode String
+  phone      String?
   isDefault  Boolean @default(false)
-  type       String // "billing" or "shipping"
 }
 
 // ========================================
@@ -130,7 +134,7 @@ model Session {
   id String @id @default(auto()) @map("_id") @db.ObjectId
 
   // Session Identification
-  sessionId String  @unique // UUID stored in cookie/localStorage
+  sessionId String  @unique // UUID stored in cookie
   // Persistent visitor identifier (client-side `visitor_id`), long-lived across sessions
   visitorId String?
 
@@ -167,7 +171,6 @@ model Session {
   converted Boolean @default(false) // Did they make a purchase?
   orderId   String? @db.ObjectId
 
-  @@index([sessionId])
   @@index([customerId])
   @@index([visitorId])
   @@index([type])
@@ -260,7 +263,6 @@ model DailyMetrics {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@index([date])
   @@map("daily_metrics")
 }
 
@@ -292,19 +294,13 @@ enum ProductStatus {
 }
 
 model Category {
-  id          String  @id @default(auto()) @map("_id") @db.ObjectId
-  name        String  @unique
-  slug        String  @unique
+  id          String    @id @default(auto()) @map("_id") @db.ObjectId
+  name        String    @unique
+  slug        String    @unique
   description String?
   image       String?
-  parentId    String? @db.ObjectId
-
-  // Nested categories
-  parent   Category?  @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  children Category[] @relation("CategoryHierarchy")
-
   // Products in this category
-  products Product[]
+  products    Product[]
 
   sortOrder Int @default(0)
 
@@ -312,8 +308,6 @@ model Category {
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
 
-  @@index([slug])
-  @@index([parentId])
   @@map("categories")
 }
 
@@ -327,13 +321,15 @@ model Product {
   description String
 
   // Pricing
-  price          Float
-  costPrice      Float?
-  compareAtPrice Float?
+  price         Float
+  costPrice     Float?
+  discountPrice Float?
 
   // Inventory
-  stockQuantity     Int @default(0)
-  lowStockThreshold Int @default(10)
+  // Inventory (Base stock, can be managed by variants)
+  stockQuantity     Int     @default(0)
+  lowStockThreshold Int     @default(10)
+  isUnlimitedStock  Boolean @default(false)
 
   // Media
   images    String[]
@@ -343,7 +339,8 @@ model Product {
   categoryId String   @db.ObjectId
   category   Category @relation(fields: [categoryId], references: [id])
 
-  tags String[]
+  tags   String[]
+  colors String[] // Simple list of colors
 
   // Analytics (Denormalized)
   totalSales   Int   @default(0)
@@ -359,12 +356,34 @@ model Product {
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
 
-  @@index([slug])
-  @@index([sku])
   @@index([categoryId])
   @@index([status])
   @@index([totalSales])
   @@map("products")
+}
+
+// ========================================
+// STORE CONFIGURATION & PAYOUTS
+// ========================================
+
+model StorePaymentMethod {
+  id String @id @default(auto()) @map("_id") @db.ObjectId
+
+  name     String // e.g. "Main Business Card"
+  type     PaymentMethod // CREDIT_CARD, BANK_TRANSFER, etc.
+  provider String? // "Visa", "Mastercard", "Chase"
+
+  last4      String
+  expiryDate String? // MM/YY
+  holderName String
+
+  isDefault Boolean @default(false)
+  status    String  @default("ACTIVE") // ACTIVE, INACTIVE
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("store_payment_methods")
 }
 
 // ========================================
@@ -380,9 +399,20 @@ enum OrderStatus {
   REFUNDED
 }
 
+enum FulfillmentStatus {
+  PENDING
+  PROCESSING
+  PACKED
+  SHIPPED
+  OUT_FOR_DELIVERY
+  DELIVERED
+  RETURNED
+  CANCELED
+}
+
 enum PaymentStatus {
   PENDING
-  PAID
+  COMPLETED
   FAILED
   REFUNDED
 }
@@ -391,8 +421,16 @@ enum PaymentMethod {
   CREDIT_CARD
   DEBIT_CARD
   PAYPAL
-  STRIPE
+  BANK_TRANSFER
   CASH_ON_DELIVERY
+}
+
+enum PaymentGateway {
+  STRIPE
+  PAYPAL
+  RAZORPAY
+  SQUARE
+  MANUAL // For COD or bank transfer
 }
 
 model Order {
@@ -417,19 +455,30 @@ model Order {
   totalAmount Float
 
   // Status
-  orderStatus   OrderStatus    @default(PENDING)
-  paymentStatus PaymentStatus  @default(PENDING)
-  paymentMethod PaymentMethod?
+  fulfillmentStatus FulfillmentStatus @default(PENDING)
+  paymentStatus     PaymentStatus     @default(PENDING)
+  paymentMethod     PaymentMethod?
 
   // Shipping
   shippingAddress CustomerAddress?
   billingAddress  CustomerAddress?
   trackingNumber  String?
 
-  notes     String?
+  // Transactional Fields (One-to-One)
+  transaction Transaction?
+
+  codAmount         Float? // Amount to collect
+  codCollected      Boolean   @default(false)
+  codCollectedBy    String? // Delivery person name/ID
+  codCollectionDate DateTime?
+
+  // Request Tracking
   ipAddress String?
   userAgent String?
   country   String?
+
+  // Notes
+  notes String?
 
   paidAt      DateTime?
   shippedAt   DateTime?
@@ -440,10 +489,9 @@ model Order {
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
 
-  @@index([orderNumber])
   @@index([customerId])
   @@index([sessionId])
-  @@index([orderStatus])
+  @@index([fulfillmentStatus])
   @@index([paymentStatus])
   @@index([createdAt])
   @@index([country])
@@ -483,23 +531,92 @@ model Transaction {
   id                String @id @default(auto()) @map("_id") @db.ObjectId
   transactionNumber String @unique
 
-  orderId    String @db.ObjectId
-  customerId String @db.ObjectId
+  // One-to-One with Order
+  orderId String @unique @db.ObjectId
+  order   Order  @relation(fields: [orderId], references: [id])
 
-  amount        Float
-  paymentStatus PaymentStatus
-  paymentMethod PaymentMethod
+  customerId String   @db.ObjectId
+  customer   Customer @relation(fields: [customerId], references: [id])
 
-  gatewayTransactionId String?
-  gatewayResponse      Json?
+  // Payment Details
+  amount         Float
+  currency       String         @default("USD")
+  paymentStatus  PaymentStatus
+  paymentMethod  PaymentMethod
+  paymentGateway PaymentGateway @default(MANUAL) // MANAL, STRIPE, PAYPAL
+
+  // Payment Details Snapshot (e.g. { last4: "4242", brand: "Visa" })
+  paymentMethodDetails Json?
+
+  // Gateway Integration
+  gatewayTransactionId String? // Stripe payment_intent_id or similar
+  gatewayResponse      Json? // Full gateway response for debugging
+
+  // Failure Tracking
+  failureReason String? // Human-readable reason
+  failureCode   String? // Gateway error code (e.g., "card_declined")
+  retryCount    Int     @default(0)
+
+  // Webhook Tracking
+  webhookReceived   Boolean   @default(false)
+  webhookReceivedAt DateTime?
+
+  // 3D Secure / Strong Customer Authentication
+  requiresAction Boolean @default(false) // Requires additional user action
+  actionUrl      String? // URL for 3D Secure redirect
+
+  // Timestamps
+  paidAt    DateTime?
+  failedAt  DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([customerId])
+  @@index([paymentStatus])
+  @@index([gatewayTransactionId])
+  @@index([createdAt])
+  @@map("transactions")
+}
+
+// ========================================
+// COUPON MANAGEMENT
+// ========================================
+
+enum CouponType {
+  FIXED
+  PERCENTAGE
+  FREE_SHIPPING
+  PRICE_DISCOUNT // From UI, likely same as FIXED but maybe specific item price override? I'll treat as FIXED usually, but let's include it.
+}
+
+enum CouponStatus {
+  ACTIVE
+  INACTIVE
+  EXPIRED
+}
+
+model Coupon {
+  id String @id @default(auto()) @map("_id") @db.ObjectId
+
+  code String @unique
+  name String
+
+  type  CouponType
+  value Float      @default(0)
+
+  startDate DateTime
+  endDate   DateTime? // Null means no expiry
+
+  usageLimit Int? // Null means unlimited
+  usageCount Int  @default(0)
+
+  status CouponStatus @default(ACTIVE)
+
+  // generic field for 'Applies to' logic (e.g. specific products/collections)
+  appliesTo Json?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@index([transactionNumber])
-  @@index([orderId])
-  @@index([customerId])
-  @@index([paymentStatus])
-  @@index([createdAt])
-  @@map("transactions")
+  @@map("coupons")
 }
