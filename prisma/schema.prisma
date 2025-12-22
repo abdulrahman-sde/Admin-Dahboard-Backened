@@ -51,7 +51,6 @@ model User {
 enum CustomerRole {
   GUEST
   CUSTOMER
-  VIP
 }
 
 enum CustomerStatus {
@@ -152,16 +151,8 @@ model Session {
   browser   String?
   os        String?
 
-  // Landing & Referral
-  landingPage String?
-  referrer    String?
-  utmSource   String?
-  utmMedium   String?
-  utmCampaign String?
-
   // Behavior Tracking
-  pageViews Int            @default(0)
-  events    SessionEvent[] // Track user actions
+  events SessionEvent[] // Track user actions
 
   // Session Duration
   startedAt  DateTime @default(now())
@@ -170,6 +161,7 @@ model Session {
   // Conversion
   converted Boolean @default(false) // Did they make a purchase?
   orderId   String? @db.ObjectId
+  order     Order?  @relation(fields: [orderId], references: [id])
 
   @@index([customerId])
   @@index([visitorId])
@@ -183,11 +175,11 @@ model Session {
 model SessionEvent {
   id String @id @default(auto()) @map("_id") @db.ObjectId
 
-  sessionId String  @db.ObjectId
-  session   Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId String
+  session   Session @relation(fields: [sessionId], references: [sessionId], onDelete: Cascade)
 
   // Event Data
-  eventType String // "page_view", "add_to_cart", "checkout_started", etc.
+  eventType String // "page_view","product_view","add_to_cart","remove_from_cart","checkout_started", etc.
   page      String?
   productId String? @db.ObjectId
   metadata  Json? // Additional event data
@@ -217,9 +209,7 @@ model DailyMetrics {
   newUsers      Int @default(0) // First-time visitors
 
   // Session Metrics
-  avgSessionDuration     Float @default(0) // In seconds
-  totalPageViews         Int   @default(0)
-  avgPageViewsPerSession Float @default(0)
+  totalPageViews Int @default(0)
 
   // Conversion Metrics
   conversionRate Float @default(0) // % of sessions that converted
@@ -231,6 +221,9 @@ model DailyMetrics {
   totalSales        Float @default(0)
   totalOrders       Int   @default(0)
   averageOrderValue Float @default(0)
+  newOrders         Int   @default(0)
+  completedOrders   Int   @default(0)
+  cancelledOrders   Int   @default(0)
 
   // Sales Goal Tracking
   salesGoal         Float? // Target for the day/month
@@ -350,6 +343,10 @@ model Product {
   status     ProductStatus @default(DRAFT)
   isFeatured Boolean       @default(false)
 
+  // Availability window for the product
+  expirationStart DateTime? // When product becomes available
+  expirationEnd   DateTime? // When product expires / should be hidden
+
   orderItems OrderItem[]
 
   createdAt DateTime  @default(now())
@@ -359,6 +356,9 @@ model Product {
   @@index([categoryId])
   @@index([status])
   @@index([totalSales])
+  @@index([isFeatured])
+  @@index([discountPrice])
+  @@index([stockQuantity])
   @@map("products")
 }
 
@@ -454,6 +454,10 @@ model Order {
   discount    Float @default(0)
   totalAmount Float
 
+  // Coupon (if applied)
+  couponId   String? @db.ObjectId
+  couponCode String?
+
   // Status
   fulfillmentStatus FulfillmentStatus @default(PENDING)
   paymentStatus     PaymentStatus     @default(PENDING)
@@ -488,6 +492,7 @@ model Order {
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
+  sessions  Session[]
 
   @@index([customerId])
   @@index([sessionId])

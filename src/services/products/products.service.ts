@@ -1,15 +1,15 @@
-import { prisma } from "../../lib/prisma.js";
 import { productRepository } from "../../repositories/products.repository.js";
 import { categoryRepository } from "../../repositories/categories.repository.js";
 import type {
   CreateProductInput,
   UpdateProductInput,
-} from "../../validators/product.validator.js";
+} from "../../utils/validators/product.validator.js";
 import { ValidationError, NotFoundError } from "../../utils/errors.js";
+import { getSkipTake, getPaginationMeta } from "../../utils/query.utils.js";
 
 import type { Prisma } from "@prisma/client";
 
-import type { GetProductsQuery } from "../../validators/product.validator.js";
+import type { GetProductsQuery } from "../../utils/validators/product.validator.js";
 
 export const getProducts = async (query: GetProductsQuery) => {
   const {
@@ -58,40 +58,29 @@ export const getProducts = async (query: GetProductsQuery) => {
     where.AND = andConditions;
   }
 
-  const skip = (page - 1) * limit;
+  const { skip, take } = getSkipTake({ page, limit });
 
-  // Execute Main Query
-  const { products, total } = await productRepository.getAll({
-    skip,
-    take: limit,
-    where,
-    orderBy: { [sortBy]: sortOrder },
-  });
+  // Execute queries in parallel
+  const [productsResult, stats] = await Promise.all([
+    productRepository.getAll({
+      skip,
+      take,
+      where,
+      orderBy: { [sortBy]: sortOrder },
+    }),
+    productRepository.getFilterCounts(),
+  ]);
 
-  // Calculate Meta Counts (Dashboard Badges)
-  // Optimization: Run these in parallel only if needed, or cache them.
-  // For now, we fetch them to power the UI tabs.
-  const [totalProducts, featuredCount, onSaleCount, outOfStockCount] =
-    await Promise.all([
-      prisma.product.count(),
-      prisma.product.count({ where: { isFeatured: true } }),
-      prisma.product.count({ where: { discountPrice: { gt: 0 } } }),
-      prisma.product.count({ where: { stockQuantity: { lte: 0 } } }),
-    ]);
+  const { products, total } = productsResult;
 
   return {
     data: products,
+    pagination: getPaginationMeta(total, { page, limit }),
     meta: {
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
-      counts: {
-        all: totalProducts,
-        featured: featuredCount,
-        onSale: onSaleCount,
-        outOfStock: outOfStockCount,
-      },
+      all: stats.all,
+      featured: stats.featured,
+      onSale: stats.onSale,
+      outOfStock: stats.outOfStock,
     },
   };
 };

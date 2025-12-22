@@ -5,19 +5,15 @@ import type {
   GetCustomersQuery,
   UpdateCustomerInput,
   CreateCustomerInput,
-} from "../../validators/customer.validator.js";
+} from "../../utils/validators/customer.validator.js";
 import { NotFoundError, ConflictError } from "../../utils/errors.js";
 
-/**
- * Fetch Customers with Filtering, Searching, Sorting
- */
 export const getCustomers = async (query: GetCustomersQuery) => {
   const { page, limit, search, status, sortBy, sortOrder } = query;
 
   const where: Prisma.CustomerWhereInput = {};
   const andConditions: Prisma.CustomerWhereInput[] = [];
 
-  // 1. Search Logic
   if (search) {
     where.OR = [
       { firstName: { contains: search, mode: "insensitive" } },
@@ -44,13 +40,6 @@ export const getCustomers = async (query: GetCustomersQuery) => {
     orderBy: { [sortBy]: sortOrder },
   });
 
-  // Calculate Meta Counts (For Dashboard Tabs)
-  const [activeCount, inactiveCount, vipCount] = await Promise.all([
-    prisma.customer.count({ where: { status: "ACTIVE" } }),
-    prisma.customer.count({ where: { status: "INACTIVE" } }),
-    prisma.customer.count({ where: { status: "VIP" } }),
-  ]);
-
   return {
     data: customers,
     pagination: {
@@ -61,18 +50,9 @@ export const getCustomers = async (query: GetCustomersQuery) => {
       hasNextPage: page * limit < total,
       hasPrevPage: page > 1,
     },
-    meta: {
-      active: activeCount,
-      inactive: inactiveCount,
-      vip: vipCount,
-      all: total, // or sum of above if we strictly only have these 3 statuses
-    },
   };
 };
 
-/**
- * Get Single Customer Detail
- */
 export const getCustomerById = async (id: string) => {
   const customer = await customerRepository.findById(id);
   if (!customer) throw new NotFoundError("Customer not found");
@@ -83,9 +63,6 @@ export const getCustomerById = async (id: string) => {
   return customer;
 };
 
-/**
- * Update Customer (Notes, Status, Tags, etc.)
- */
 export const updateCustomer = async (id: string, data: UpdateCustomerInput) => {
   const exists = await customerRepository.findById(id);
   if (!exists) throw new NotFoundError("Customer not found");
@@ -100,16 +77,11 @@ export const deleteCustomer = async (id: string) => {
   return await customerRepository.delete(id);
 };
 
-/**
- * Create Customer
- */
 export const createCustomer = async (input: CreateCustomerInput) => {
-  // 1. Check Uniqueness
   const existing = await customerRepository.findByEmail(input.email);
   if (existing)
     throw new ConflictError("Customer with this email already exists");
 
-  // 2. Prepare Address (Single)
   const address = input.address
     ? {
         street: input.address.street,

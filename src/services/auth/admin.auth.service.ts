@@ -2,24 +2,11 @@ import { userRepository } from "../../repositories/users.repository.js";
 import { hashPassword, comparePassword } from "../../lib/hash.js";
 import { generateTokens } from "../../lib/jwt.js";
 import { ConflictError, UnauthorizedError } from "../../utils/errors.js";
-import type { UserRole } from "@prisma/client";
 
-/**
- * Auth Service - Business logic for user authentication
- */
-
-interface RegisterUserInput {
-  email: string;
-  password: string;
-  firstName: string;
-  lastName: string;
-  role?: UserRole | undefined;
-}
-
-interface LoginInput {
-  email: string;
-  password: string;
-}
+import type {
+  LoginInput,
+  RegisterInput,
+} from "../../utils/validators/auth.validator.js";
 
 export const loginUser = async ({ email, password }: LoginInput) => {
   const user = await userRepository.findByEmail(email);
@@ -52,7 +39,7 @@ export const loginUser = async ({ email, password }: LoginInput) => {
   };
 };
 
-export const registerUser = async (input: RegisterUserInput) => {
+export const registerUser = async (input: RegisterInput) => {
   const exists = await userRepository.findByEmail(input.email);
 
   if (exists) {

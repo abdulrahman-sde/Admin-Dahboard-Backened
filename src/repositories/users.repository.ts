@@ -1,20 +1,10 @@
 import { prisma } from "../lib/prisma.js";
 import type { User, Prisma } from "@prisma/client";
 
-/**
- * User Repository - Data access layer for User model
- */
 export const userRepository = {
-  /**
-   * Find user by ID
-   */
   async findById(id: string): Promise<User | null> {
     return prisma.user.findUnique({ where: { id } });
   },
-
-  /**
-   * Find user by email
-   */
   async findByEmail(email: string): Promise<User | null> {
     return prisma.user.findUnique({ where: { email } });
   },
@@ -41,29 +31,5 @@ export const userRepository = {
       where: { id },
       data: { deletedAt: new Date() },
     });
-  },
-
-  /**
-   * Find many users with pagination
-   */
-  async findMany(params: {
-    skip?: number;
-    take?: number;
-    where?: Prisma.UserWhereInput;
-    orderBy?: Prisma.UserOrderByWithRelationInput;
-  }): Promise<{ users: User[]; total: number }> {
-    const { skip, take, where, orderBy } = params;
-
-    const [users, total] = await Promise.all([
-      prisma.user.findMany({
-        ...(skip !== undefined && { skip }),
-        ...(take !== undefined && { take }),
-        ...(where !== undefined && { where }),
-        ...(orderBy !== undefined && { orderBy }),
-      }),
-      prisma.user.count({ ...(where !== undefined && { where }) }),
-    ]);
-
-    return { users, total };
   },
 };

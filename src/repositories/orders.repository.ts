@@ -1,6 +1,9 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
-import { customerRepository } from "./customers.repository.js";
+import type {
+  OrderStatsResult,
+  OrderStatsFacetResult,
+} from "../types/orders.types.js";
 
 export const ordersRepository = {
   findProductsByIds(ids: string[]) {
@@ -18,16 +21,6 @@ export const ordersRepository = {
     });
   },
 
-  // Reuse customer repository to create registered customers
-  createCustomer(data: {
-    firstName: string;
-    lastName: string;
-    email: string;
-    phone: string;
-  }) {
-    return customerRepository.create(data as any);
-  },
-
   // Guest customer creation: requires guest PII (email, name, phone)
   async createGuestCustomer(data: {
     firstName: string;
@@ -38,7 +31,18 @@ export const ordersRepository = {
     // If a customer with this email already exists, return it instead of trying
     // to create a duplicate. This handles cases where a registered account
     // already exists or a previous guest was created.
-    const existing = await customerRepository.findByEmail(data.email);
+    const existing = await prisma.customer.findUnique({
+      where: { email: data.email },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        phone: true,
+        isGuest: true,
+        role: true,
+      },
+    });
     if (existing) return existing;
 
     return prisma.customer.create({
@@ -49,6 +53,15 @@ export const ordersRepository = {
         phone: data.phone,
         isGuest: true,
         role: "GUEST",
+      },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        phone: true,
+        isGuest: true,
+        role: true,
       },
     });
   },
@@ -134,6 +147,9 @@ export const ordersRepository = {
           totalAmount: true,
           paymentStatus: true,
           fulfillmentStatus: true,
+          discount: true,
+          couponCode: true,
+          shippingFee: true,
           transaction: {
             select: { paymentMethod: true },
           },
@@ -150,6 +166,40 @@ export const ordersRepository = {
     ]);
 
     return { orders, total };
+  },
+
+  getFilterCounts: async (): Promise<OrderStatsResult> => {
+    const result = await prisma.order.aggregateRaw({
+      pipeline: [
+        {
+          $facet: {
+            total: [{ $count: "count" }],
+            pending: [
+              { $match: { fulfillmentStatus: "PENDING" } },
+              { $count: "count" },
+            ],
+            delivered: [
+              { $match: { fulfillmentStatus: "DELIVERED" } },
+              { $count: "count" },
+            ],
+            canceled: [
+              { $match: { fulfillmentStatus: "CANCELED" } },
+              { $count: "count" },
+            ],
+          },
+        },
+      ],
+    });
+
+    const facetResult = result as unknown as OrderStatsFacetResult[];
+    const data = facetResult[0];
+
+    return {
+      all: data?.total[0]?.count ?? 0,
+      pending: data?.pending[0]?.count ?? 0,
+      delivered: data?.delivered[0]?.count ?? 0,
+      canceled: data?.canceled[0]?.count ?? 0,
+    };
   },
 };
 

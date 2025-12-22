@@ -3,15 +3,19 @@ import dotenv from "dotenv";
 import cors from "cors";
 import routes from "./routes/index.js";
 import { errorHandler } from "./middlewares/error.middleware.js";
+import cookieParser from "cookie-parser";
+import "./jobs/calculateDailyMetrics.js";
 
 dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 4000;
 
-app.use(cors());
+app.set("trust proxy", true);
+app.use(cors({ credentials: true, origin: "http://localhost:5173" }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+app.use(cookieParser());
 
 app.use("/api", routes);
 

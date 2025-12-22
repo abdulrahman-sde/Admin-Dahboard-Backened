@@ -4,11 +4,7 @@ import { successResponse } from "../../utils/response.js";
 import {
   registerSchema,
   loginSchema,
-} from "../../validators/auth.validator.js";
-
-/**
- * Admin Auth Controller
- */
+} from "../../utils/validators/auth.validator.js";
 
 export const login = async (req: Request, res: Response): Promise<void> => {
   const validatedData = loginSchema.parse(req.body);

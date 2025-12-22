@@ -1,6 +1,10 @@
 import { Router } from "express";
 import { asyncHandler } from "../../utils/asyncHandler.js";
-import { login, register, logout } from "../../controllers/storefront/index.js";
+import {
+  login,
+  register,
+  logout,
+} from "../../controllers/storefront/auth.controller.js";
 
 const router = Router();
 

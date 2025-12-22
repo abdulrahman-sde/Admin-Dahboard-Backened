@@ -23,6 +23,15 @@ export const createProductSchema = z.object({
   colors: z.array(z.string()).optional(), // Simple colors
   status: z.enum(["ACTIVE", "INACTIVE", "DRAFT"]).optional(),
   isFeatured: z.boolean().optional(),
+  // Availability window
+  expirationStart: z.preprocess(
+    (val) => (val ? new Date(val as string) : undefined),
+    z.date().optional()
+  ),
+  expirationEnd: z.preprocess(
+    (val) => (val ? new Date(val as string) : undefined),
+    z.date().optional()
+  ),
 });
 
 export const updateProductSchema = z.object({
@@ -51,6 +60,15 @@ export const updateProductSchema = z.object({
   colors: z.array(z.string()).optional(), // Simple colors
   status: z.enum(["ACTIVE", "INACTIVE", "DRAFT"]).optional(),
   isFeatured: z.boolean().optional(),
+  // Availability window
+  expirationStart: z.preprocess(
+    (val) => (val ? new Date(val as string) : undefined),
+    z.date().optional()
+  ),
+  expirationEnd: z.preprocess(
+    (val) => (val ? new Date(val as string) : undefined),
+    z.date().optional()
+  ),
 });
 
 // New Robust Query Schema

@@ -5,7 +5,7 @@ import {
   getCouponsQuerySchema,
   createCouponSchema,
   updateCouponSchema,
-} from "../../validators/coupon.validator.js";
+} from "../../utils/validators/coupon.validator.js";
 import { ValidationError } from "../../utils/errors.js";
 
 /**
@@ -13,11 +13,10 @@ import { ValidationError } from "../../utils/errors.js";
  */
 export const listCoupons = async (req: Request, res: Response) => {
   const query = getCouponsQuerySchema.parse(req.query);
-  const { data, pagination, meta } = await couponsService.getCoupons(query);
+  const { data, pagination } = await couponsService.getCoupons(query);
 
   res.json({
     ...paginatedResponse(data, pagination),
-    meta,
   });
 };
 

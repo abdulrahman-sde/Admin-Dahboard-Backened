@@ -7,16 +7,10 @@ import {
 import type {
   CreateCategoryInput,
   UpdateCategoryInput,
-} from "../../validators/category.validator.js";
-
-/**
- * Category Service - Business logic for category management
- */
+} from "../../utils/validators/category.validator.js";
 
 export const getAllCategories = async () => {
-  const { categories } = await categoryRepository.findMany({
-    orderBy: { sortOrder: "asc" },
-  });
+  const { categories } = await categoryRepository.findMany();
 
   return categories;
 };
@@ -42,13 +36,10 @@ export const getCategoryBySlug = async (slug: string) => {
 };
 
 export const createCategory = async (input: CreateCategoryInput) => {
-  // Check if category name already exists
   const nameExists = await categoryRepository.existsByName(input.name);
   if (nameExists) {
     throw new ConflictError("Category with this name already exists");
   }
-
-  // Check if slug already exists
   const slugExists = await categoryRepository.existsBySlug(input.slug);
   if (slugExists) {
     throw new ConflictError("Category with this slug already exists");
@@ -69,13 +60,10 @@ export const updateCategory = async (
   id: string,
   input: UpdateCategoryInput
 ) => {
-  // Check if category exists
   const existingCategory = await categoryRepository.findById(id);
   if (!existingCategory) {
     throw new NotFoundError("Category not found");
   }
-
-  // Check if new name conflicts
   if (input.name) {
     const nameExists = await categoryRepository.existsByName(input.name);
     if (nameExists) {
@@ -83,7 +71,6 @@ export const updateCategory = async (
     }
   }
 
-  // Check if new slug conflicts
   if (input.slug) {
     const slugExists = await categoryRepository.existsBySlug(input.slug);
     if (slugExists) {

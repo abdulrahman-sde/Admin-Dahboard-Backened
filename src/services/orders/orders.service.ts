@@ -1,7 +1,12 @@
 import { ordersRepository } from "../../repositories/orders.repository.js";
 import { customerRepository } from "../../repositories/customers.repository.js";
 import { productRepository } from "../../repositories/products.repository.js";
-import type { CreateOrderInput } from "../../validators/order.validator.js";
+import { couponsRepository } from "../../repositories/coupons.repository.js";
+
+import type {
+  CreateOrderInput,
+  GetOrdersQuery,
+} from "../../utils/validators/order.validator.js";
 import type {
   OrderCreationResult,
   ServerOrderItem,
@@ -12,16 +17,26 @@ import {
   generateOrderNumber,
   generateTransactionNumber,
 } from "../../utils/order.utils.js";
-import { prisma } from "../../lib/prisma.js";
+import {
+  getSkipTake,
+  getPaginationMeta,
+  buildDateRangeFilter,
+} from "../../utils/query.utils.js";
 import type { Prisma } from "@prisma/client";
+import { validateAndApplyCoupon } from "../coupons/coupon-application.service.js";
 
 export const createOrder = async (
   input: CreateOrderInput
 ): Promise<OrderCreationResult> => {
-  // 2. Fetch products & Validate Stock
+  //  Fetch products & Validate Stock
+
   const productIds = input.items.map((it) => it.productId);
   const products = await ordersRepository.findProductsByIds(productIds);
   const productById = new Map(products.map((p) => [p.id, p]));
+
+  // actual order items but with the pricing details
+  // because the client may send different prices
+  // so we use the product price from the database
 
   const serverItems: ServerOrderItem[] = input.items.map((it) => {
     const prod = productById.get(it.productId);
@@ -40,7 +55,7 @@ export const createOrder = async (
     return {
       productId: it.productId,
       quantity: it.quantity,
-      unitPrice: prod.price,
+      unitPrice: prod.price, // setting the price from the database
       totalPrice: prod.price * it.quantity,
       productName: it.productName ?? prod.name,
       productImage: it.productImage ?? prod.thumbnail ?? undefined,
@@ -48,15 +63,36 @@ export const createOrder = async (
     };
   });
 
-  // 3. Calculate Pricing
+  // 3. Calculate initial subtotal and shipping
+  const subtotal = serverItems.reduce((sum, item) => sum + item.totalPrice, 0);
+  const shippingFee = input.shippingFee ?? 0;
+
+  // 4. Apply Coupon (if provided)
+  let discountAmount = input.discount ?? 0;
+  let appliedCoupon: { id: string; code: string } | null = null;
+
+  if (input.couponCode) {
+    const couponResult = await validateAndApplyCoupon(
+      input.couponCode,
+      subtotal,
+      shippingFee
+    );
+    discountAmount = couponResult.discountAmount;
+    appliedCoupon = {
+      id: couponResult.coupon.id,
+      code: couponResult.coupon.code,
+    };
+  }
+
+  // 5. Calculate Final Pricing
   const pricing = calculateOrderPricing({
     items: serverItems,
-    shippingFee: input.shippingFee,
+    shippingFee,
     taxRate: 0, // In future, fetch tax rate based on location
-    discountAmount: input.discount,
+    discountAmount,
   });
 
-  // 4. Handle Customer (Guest vs Registered)
+  // 6. Handle Customer (Guest vs Registered)
   let customerId = input.customerId;
   if (!customerId) {
     if (input.customer) {
@@ -74,11 +110,30 @@ export const createOrder = async (
     }
   }
 
-  // 5. Generate Numbers
+  // 7. Generate Numbers
   const orderNumber = generateOrderNumber();
   const transactionNumber = generateTransactionNumber();
 
-  // 6. DB Records (No Gateway Logic)
+  // 8. Preparing DB Records
+  // Standardize the addresses.
+  // We explicitly handle the default fallback for billing address here to keep the main object clean.
+  const shippingAddress = {
+    ...input.shippingAddress,
+    isDefault: input.shippingAddress.isDefault ?? false,
+  };
+
+  const billingAddress = input.billingAddress
+    ? {
+        ...input.billingAddress,
+        isDefault: input.billingAddress.isDefault ?? false,
+      }
+    : {
+        ...shippingAddress,
+        // We reuse the shipping address but ensure it's not set as default
+        // since 'default' usually implies 'default shipping address'.
+        isDefault: false,
+      };
+
   const orderData: Prisma.OrderCreateInput = {
     orderNumber,
     customer: { connect: { id: customerId } },
@@ -91,29 +146,18 @@ export const createOrder = async (
     discount: pricing.discount,
     totalAmount: pricing.totalAmount,
 
+    // Coupon tracking
+    couponId: appliedCoupon?.id,
+    couponCode: appliedCoupon?.code,
+
     // Status
     fulfillmentStatus: "PENDING",
     paymentStatus: "PENDING", // Pending manual confirmation or simple capture
     paymentMethod: input.paymentMethod,
 
     // Address & Meta
-    // Address & Meta
-    shippingAddress: {
-      ...input.shippingAddress,
-      type: input.shippingAddress.type ?? "shipping",
-      isDefault: input.shippingAddress.isDefault ?? false,
-    },
-    billingAddress: input.billingAddress
-      ? {
-          ...input.billingAddress,
-          type: input.billingAddress.type ?? "billing",
-          isDefault: input.billingAddress.isDefault ?? false,
-        }
-      : {
-          ...input.shippingAddress,
-          type: "billing",
-          isDefault: false,
-        },
+    shippingAddress,
+    billingAddress,
     notes: input.notes,
     ipAddress: input.ipAddress,
     userAgent: input.userAgent,
@@ -135,33 +179,25 @@ export const createOrder = async (
     gatewayResponse: null,
   };
 
-  // 7. Atomic Commit
+  // 9. Atomic Commit
   const { order } = await ordersRepository.createOrderRecord({
     orderData,
     orderItems: serverItems,
     transactionData,
   });
 
-  // 8. Background Updates (Fire & Forget - Denormalization)
+  // 10. Background Updates (Fire & Forget - Denormalization)
   (async () => {
-    try {
-      // Update Customer Stats
-      await customerRepository.updateStats(customerId, order.totalAmount);
+    await Promise.all([
+      customerRepository.updateStats(customerId, order.totalAmount),
+      ...serverItems.map((item) =>
+        productRepository.incrementSales(item.productId, item.quantity)
+      ),
+    ]);
 
-      // Update Product Stats (Total Sales)
-      await Promise.all(
-        serverItems.map((item) =>
-          productRepository.incrementSales(item.productId, item.quantity)
-        )
-      );
-    } catch (error) {
-      console.error(
-        "⚠️ Background Stats Update Failed for Order:",
-        order.id,
-        error
-      );
-      // We purposefully suppress this error so it doesn't crash the server,
-      // as the main order was already created successfully.
+    // Increment coupon usage if a coupon was applied
+    if (appliedCoupon) {
+      await couponsRepository.incrementUsage(appliedCoupon.id);
     }
   })();
 
@@ -171,9 +207,6 @@ export const createOrder = async (
     totalAmount: order.totalAmount,
   };
 };
-
-// New: Fetch Orders with Filtering
-import type { GetOrdersQuery } from "../../validators/order-query.validator.js";
 
 export const getOrders = async (query: GetOrdersQuery) => {
   const {
@@ -217,13 +250,9 @@ export const getOrders = async (query: GetOrdersQuery) => {
   }
 
   // 3. Date Range
-  if (startDate || endDate) {
-    andConditions.push({
-      createdAt: {
-        ...(startDate && { gte: new Date(startDate) }),
-        ...(endDate && { lte: new Date(endDate) }),
-      },
-    });
+  const dateFilter = buildDateRangeFilter(startDate, endDate);
+  if (dateFilter) {
+    andConditions.push({ createdAt: dateFilter });
   }
 
   // 4. Customer Scope
@@ -235,39 +264,26 @@ export const getOrders = async (query: GetOrdersQuery) => {
     where.AND = andConditions;
   }
 
-  const skip = (page - 1) * limit;
+  const { skip, take } = getSkipTake({ page, limit });
 
   const { orders, total } = await ordersRepository.findAll({
     skip,
-    take: limit,
+    take,
     where,
     orderBy: { [sortBy]: sortOrder },
   });
 
   // Calculate Tab Counts (For Dashboard Badges)
-  const [allCount, pendingCount, completedCount, canceledCount] =
-    await Promise.all([
-      prisma.order.count(), // All
-      prisma.order.count({ where: { fulfillmentStatus: "PENDING" } }),
-      prisma.order.count({ where: { fulfillmentStatus: "DELIVERED" } }),
-      prisma.order.count({ where: { fulfillmentStatus: "CANCELED" } }),
-    ]);
+  const stats = await ordersRepository.getFilterCounts();
 
   return {
     data: orders,
-    pagination: {
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
-      hasNextPage: page * limit < total,
-      hasPrevPage: page > 1,
-    },
+    pagination: getPaginationMeta(total, { page, limit }),
     meta: {
-      all: allCount,
-      pending: pendingCount,
-      completed: completedCount,
-      canceled: canceledCount,
+      all: stats.all,
+      pending: stats.pending,
+      completed: stats.delivered,
+      canceled: stats.canceled,
     },
   };
 };

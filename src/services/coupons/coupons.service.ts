@@ -1,16 +1,12 @@
 import { couponsRepository } from "../../repositories/coupons.repository.js";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
-import {
-  ValidationError,
-  NotFoundError,
-  ConflictError,
-} from "../../utils/errors.js";
+import { NotFoundError, ConflictError } from "../../utils/errors.js";
 import type {
   CreateCouponInput,
   UpdateCouponInput,
   GetCouponsQuery,
-} from "../../validators/coupon.validator.js";
+} from "../../utils/validators/coupon.validator.js";
 
 /**
  * Fetch Coupons with Filtering
@@ -46,17 +42,6 @@ export const getCoupons = async (query: GetCouponsQuery) => {
     orderBy: { [sortBy]: sortOrder },
   });
 
-  // Counts for Tabs (Active, Expired)
-  // Logic: "Active" usually means status=ACTIVE AND (endDate > now OR endDate is null)
-  // But for simple tab counters based on Status Enum:
-  const [allCount, activeCount, inactiveCount, expiredCount] =
-    await Promise.all([
-      prisma.coupon.count(),
-      prisma.coupon.count({ where: { status: "ACTIVE" } }),
-      prisma.coupon.count({ where: { status: "INACTIVE" } }),
-      prisma.coupon.count({ where: { status: "EXPIRED" } }),
-    ]);
-
   return {
     data: coupons,
     pagination: {
@@ -67,27 +52,15 @@ export const getCoupons = async (query: GetCouponsQuery) => {
       hasNextPage: page * limit < total,
       hasPrevPage: page > 1,
     },
-    meta: {
-      all: allCount,
-      active: activeCount,
-      inactive: inactiveCount,
-      expired: expiredCount,
-    },
   };
 };
 
-/**
- * Get Single
- */
 export const getCouponById = async (id: string) => {
   const coupon = await couponsRepository.findById(id);
   if (!coupon) throw new NotFoundError("Coupon not found");
   return coupon;
 };
 
-/**
- * Create Coupon
- */
 export const createCoupon = async (input: CreateCouponInput) => {
   // Check Uniqueness
   const existing = await couponsRepository.findByCode(input.code);
@@ -103,9 +76,6 @@ export const createCoupon = async (input: CreateCouponInput) => {
   return await couponsRepository.create(data);
 };
 
-/**
- * Update Coupon
- */
 export const updateCoupon = async (id: string, input: UpdateCouponInput) => {
   const coupon = await couponsRepository.findById(id);
   if (!coupon) throw new NotFoundError("Coupon not found");
@@ -120,9 +90,6 @@ export const updateCoupon = async (id: string, input: UpdateCouponInput) => {
   return await couponsRepository.update(id, input);
 };
 
-/**
- * Delete Coupon
- */
 export const deleteCoupon = async (id: string) => {
   const coupon = await couponsRepository.findById(id);
   if (!coupon) throw new NotFoundError("Coupon not found");

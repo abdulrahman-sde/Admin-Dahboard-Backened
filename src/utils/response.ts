@@ -34,9 +34,25 @@ export const successResponse = <T = any>(
 
 export const paginatedResponse = <T>(
   data: T[],
-  pagination: PaginationParams
+  pagination: PaginationParams,
+  message = "Success"
 ): PaginatedResponse<T> => ({
   ...createBaseResponse(true),
   data,
   pagination,
+  message,
+});
+
+// ============================================
+// Error Responses
+// ============================================
+
+export const errorResponse = (
+  message = "Operation failed",
+  error?: any
+): ApiResponse<null> => ({
+  ...createBaseResponse(false),
+  message,
+  data: null,
+  error: error?.message || error,
 });

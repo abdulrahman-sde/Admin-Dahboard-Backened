@@ -1,4 +1,4 @@
-import type { CreateOrderInput } from "../validators/order.validator.js";
+import type { CreateOrderInput } from "../utils/validators/order.validator.js";
 
 export type ServerOrderItem = {
   productId: string;
@@ -26,4 +26,18 @@ export type OrderCreationResult = {
   orderId: string;
   orderNumber: string;
   totalAmount: number;
+};
+
+export type OrderStatsFacetResult = {
+  total: { count: number }[];
+  pending: { count: number }[];
+  delivered: { count: number }[];
+  canceled: { count: number }[];
+};
+
+export type OrderStatsResult = {
+  all: number;
+  pending: number;
+  delivered: number;
+  canceled: number;
 };

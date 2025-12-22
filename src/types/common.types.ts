@@ -21,6 +21,7 @@ export interface ApiResponse<T = any> {
 export interface PaginatedResponse<T = any> {
   success: boolean;
   data: T[];
+  message?: string;
   pagination: {
     page: number;
     limit: number;
@@ -42,4 +43,9 @@ export interface PaginationParams {
   totalPages: number;
   hasNextPage: boolean;
   hasPrevPage: boolean;
+}
+
+export interface PaginationOptions {
+  page: number;
+  limit: number;
 }

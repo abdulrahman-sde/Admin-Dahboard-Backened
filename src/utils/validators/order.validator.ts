@@ -55,6 +55,7 @@ export const createOrderInputSchema = z.object({
   shippingFee: z.number().nonnegative().optional(),
   taxAmount: z.number().nonnegative().optional(),
   discount: z.number().nonnegative().optional(),
+  couponCode: z.string().optional(),
 
   notes: z.string().optional(),
   ipAddress: z.string().optional(),
@@ -66,3 +67,32 @@ export const parseCreateOrderInput = (input: unknown) =>
   createOrderInputSchema.parse(input);
 
 export type CreateOrderInput = z.infer<typeof createOrderInputSchema>;
+
+export const getOrdersQuerySchema = z.object({
+  page: z.coerce.number().int().positive().default(1),
+  limit: z.coerce.number().int().positive().max(100).default(10),
+
+  search: z.string().optional(), // Search by Order Number or Customer Name/Email
+
+  // Status Filters
+  fulfillmentStatus: z
+    .enum(["PENDING", "PROCESSING", "SHIPPED", "DELIVERED", "CANCELED"])
+    .optional(),
+
+  paymentStatus: z
+    .enum(["PENDING", "COMPLETED", "FAILED", "REFUNDED"])
+    .optional(),
+
+  // Date Range
+  startDate: z.string().datetime().optional(),
+  endDate: z.string().datetime().optional(),
+
+  // User Scope
+  customerId: z.string().optional(),
+
+  // Sorting
+  sortBy: z.enum(["createdAt", "totalAmount"]).default("createdAt"),
+  sortOrder: z.enum(["asc", "desc"]).default("desc"),
+});
+
+export type GetOrdersQuery = z.infer<typeof getOrdersQuerySchema>;

@@ -3,7 +3,11 @@ import { prisma } from "../lib/prisma.js";
 import type {
   CreateProductInput,
   UpdateProductInput,
-} from "../validators/product.validator.js";
+} from "../utils/validators/product.validator.js";
+import type {
+  ProductStatsFacetResult,
+  ProductStatsResult,
+} from "../types/products.types.js";
 
 export const productRepository = {
   getAll: async ({
@@ -16,13 +20,7 @@ export const productRepository = {
     take: number;
     where?: Prisma.ProductWhereInput;
     orderBy?: Prisma.ProductOrderByWithRelationInput;
-  }) => {
-    console.log({
-      skip,
-      take,
-      where,
-      orderBy,
-    });
+  }): Promise<{ products: Product[]; total: number }> => {
     const [products, total] = await Promise.all([
       prisma.product.findMany({
         skip,
@@ -42,6 +40,7 @@ export const productRepository = {
 
     return { products, total };
   },
+
   findById: async (id: string): Promise<Product | null> => {
     return await prisma.product.findUnique({
       where: {
@@ -49,6 +48,7 @@ export const productRepository = {
       },
     });
   },
+
   create: async (data: CreateProductInput): Promise<Product> => {
     return await prisma.product.create({
       data: {
@@ -69,9 +69,12 @@ export const productRepository = {
         colors: data.colors ?? [],
         status: (data.status as ProductStatus) ?? "DRAFT", // Handle default & cast
         isFeatured: data.isFeatured ?? false, // Handle default
+        expirationStart: data.expirationStart ?? null,
+        expirationEnd: data.expirationEnd ?? null,
       },
     });
   },
+
   update: async (id: string, data: UpdateProductInput): Promise<Product> => {
     return await prisma.product.update({
       where: { id },
@@ -81,6 +84,7 @@ export const productRepository = {
       },
     });
   },
+
   delete: async (id: string): Promise<Product> => {
     return await prisma.product.delete({
       where: { id },
@@ -95,5 +99,37 @@ export const productRepository = {
       },
       select: { id: true },
     });
+  },
+
+  getFilterCounts: async (): Promise<ProductStatsResult> => {
+    const result = await prisma.product.aggregateRaw({
+      pipeline: [
+        {
+          $facet: {
+            total: [{ $count: "count" }],
+            featured: [{ $match: { isFeatured: true } }, { $count: "count" }],
+            onSale: [
+              { $match: { discountPrice: { $gt: 0 } } },
+              { $count: "count" },
+            ],
+            outOfStock: [
+              { $match: { stockQuantity: { $lte: 0 } } },
+              { $count: "count" },
+            ],
+          },
+        },
+      ],
+    });
+
+    // Type the raw facet result
+    const facetResult = result as unknown as ProductStatsFacetResult[];
+    const data = facetResult[0];
+
+    return {
+      all: data?.total[0]?.count ?? 0,
+      featured: data?.featured[0]?.count ?? 0,
+      onSale: data?.onSale[0]?.count ?? 0,
+      outOfStock: data?.outOfStock[0]?.count ?? 0,
+    };
   },
 };

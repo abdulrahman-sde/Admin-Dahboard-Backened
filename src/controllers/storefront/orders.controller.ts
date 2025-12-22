@@ -1,26 +1,27 @@
 import type { NextFunction, Request, Response } from "express";
-import { parseCreateOrderInput } from "../../validators/order.validator.js";
+import {
+  getOrdersQuerySchema,
+  parseCreateOrderInput,
+} from "../../utils/validators/order.validator.js";
 import ordersService from "../../services/orders/orders.service.js";
 import { successResponse } from "../../utils/response.js";
+import { getNormalizedHeaders } from "../../utils/header.utils.js";
 
 export const createOrder = async (req: Request, res: Response) => {
   const validated = parseCreateOrderInput(req.body);
-
-  // Extract trusted request metadata
-  const forwarded = (req.headers["x-forwarded-for"] as string) || "";
-  const ip =
-    forwarded.split(",")[0]?.trim() ||
-    req.ip ||
-    req.socket.remoteAddress ||
-    undefined;
-  const userAgent = req.get("user-agent") || undefined;
-  const country = (req.headers["cf-ipcountry"] as string) || undefined;
+  const sessionId = req.session?.sessionId;
+  const visitorId = req.session?.visitorId;
+  // Extract headers fresh from request (Hot state data in Redis doesn't store this anymore)
+  const { userAgent, country, device, ip } = getNormalizedHeaders(req);
 
   const payload = {
     ...validated,
+    sessionId: sessionId || undefined,
+    visitorId: visitorId || undefined,
     ipAddress: ip,
     userAgent,
-    country,
+    device,
+    country: country || undefined,
   };
 
   const result = await ordersService.createOrder(payload);
@@ -29,8 +30,6 @@ export const createOrder = async (req: Request, res: Response) => {
     .status(200)
     .json(successResponse(result, "Order created successfully"));
 };
-
-import { getOrdersQuerySchema } from "../../validators/order-query.validator.js";
 
 export const getOrders = async (req: Request, res: Response) => {
   // Validate Query Params

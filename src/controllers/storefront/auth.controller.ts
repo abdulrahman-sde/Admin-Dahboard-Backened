@@ -4,7 +4,7 @@ import { successResponse } from "../../utils/response.js";
 import {
   loginCustomerSchema,
   registerCustomerSchema,
-} from "../../validators/auth.validator.js";
+} from "../../utils/validators/auth.validator.js";
 
 /**
  * Storefront Auth Controller

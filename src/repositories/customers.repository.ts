@@ -2,13 +2,7 @@ import { prisma } from "../lib/prisma.js";
 import type { Customer, Prisma } from "@prisma/client";
 import type { SafeCustomer } from "../types/auth.types.js";
 
-/**
- * Customer Repository - Data access layer for Customer model
- */
 export const customerRepository = {
-  /**
-   * Find customer by ID (Secure)
-   */
   async findById(id: string): Promise<SafeCustomer | null> {
     return prisma.customer.findUnique({
       where: { id },
@@ -16,23 +10,14 @@ export const customerRepository = {
     });
   },
 
-  /**
-   * Find customer by email
-   */
   async findByEmail(email: string): Promise<Customer | null> {
     return prisma.customer.findUnique({ where: { email } });
   },
 
-  /**
-   * Create new customer
-   */
   async create(data: Prisma.CustomerCreateInput): Promise<SafeCustomer> {
     return prisma.customer.create({ data, omit: { password: true } });
   },
 
-  /**
-   * Update customer
-   */
   async update(
     id: string,
     data: Prisma.CustomerUpdateInput
@@ -40,13 +25,10 @@ export const customerRepository = {
     return prisma.customer.update({
       where: { id },
       data,
-      omit: { password: true }, // Ensure we don't return password even on update
+      omit: { password: true },
     });
   },
 
-  /**
-   * Update Customer Analytics (Fire & Forget Support)
-   */
   async updateStats(id: string, amount: number) {
     return prisma.customer.update({
       where: { id },
@@ -59,9 +41,6 @@ export const customerRepository = {
     });
   },
 
-  /**
-   * Delete customer (soft delete)
-   */
   async delete(id: string): Promise<Customer> {
     return prisma.customer.update({
       where: { id },
@@ -69,33 +48,6 @@ export const customerRepository = {
     });
   },
 
-  /**
-   * Find many customers with pagination
-   */
-  async findMany(params: {
-    skip?: number;
-    take?: number;
-    where?: Prisma.CustomerWhereInput;
-    orderBy?: Prisma.CustomerOrderByWithRelationInput;
-  }): Promise<{ customers: Customer[]; total: number }> {
-    const { skip, take, where, orderBy } = params;
-
-    const [customers, total] = await Promise.all([
-      prisma.customer.findMany({
-        where,
-        orderBy,
-        skip,
-        take,
-      }),
-      prisma.customer.count({ where }),
-    ]);
-
-    return { customers, total };
-  },
-
-  /**
-   * Dashboard List Optimized Query
-   */
   async findAll(params: {
     skip: number;
     take: number;
@@ -118,6 +70,8 @@ export const customerRepository = {
           totalOrders: true,
           totalSpent: true,
           createdAt: true,
+          isGuest: true,
+          role: true,
         },
       }),
       prisma.customer.count({ where: params.where }),
@@ -126,9 +80,6 @@ export const customerRepository = {
     return { customers, total };
   },
 
-  /**
-   * Convert guest customer to registered
-   */
   async convertGuestToRegistered(
     email: string,
     password: string

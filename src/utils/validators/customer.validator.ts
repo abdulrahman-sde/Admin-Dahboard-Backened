@@ -44,8 +44,6 @@ export const createCustomerSchema = z.object({
 
   notes: z.string().optional(),
 
-  // The UI shows a single address block, so we accept one address
-  // which the backend will append to the addresses array.
   address: addressSchema.optional(),
 });
 

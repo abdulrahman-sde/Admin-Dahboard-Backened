@@ -2,44 +2,26 @@ import { prisma } from "../lib/prisma.js";
 import type { Prisma, Coupon } from "@prisma/client";
 
 export const couponsRepository = {
-  /**
-   * Find by ID
-   */
   async findById(id: string): Promise<Coupon | null> {
     return prisma.coupon.findUnique({ where: { id } });
   },
 
-  /**
-   * Find by Code (for uniqueness check or applying at checkout)
-   */
   async findByCode(code: string): Promise<Coupon | null> {
     return prisma.coupon.findUnique({ where: { code } });
   },
 
-  /**
-   * Create Coupon
-   */
   async create(data: Prisma.CouponCreateInput): Promise<Coupon> {
     return prisma.coupon.create({ data });
   },
 
-  /**
-   * Update Coupon
-   */
   async update(id: string, data: Prisma.CouponUpdateInput): Promise<Coupon> {
     return prisma.coupon.update({ where: { id }, data });
   },
 
-  /**
-   * Delete Coupon
-   */
   async delete(id: string): Promise<Coupon> {
     return prisma.coupon.delete({ where: { id } });
   },
 
-  /**
-   * Find Many (Dashboard List)
-   */
   async findAll(params: {
     skip: number;
     take: number;
@@ -59,9 +41,6 @@ export const couponsRepository = {
     return { coupons, total };
   },
 
-  /**
-   * Increment Usage (called on successful checkout)
-   */
   async incrementUsage(id: string) {
     return prisma.coupon.update({
       where: { id },

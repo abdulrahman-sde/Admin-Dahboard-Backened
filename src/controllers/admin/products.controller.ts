@@ -6,21 +6,16 @@ import {
   createProductSchema,
   getProductsQuerySchema,
   updateProductSchema,
-} from "../../validators/product.validator.js";
-
-// Removed unused getPaginationParams since validator handles it
+} from "../../utils/validators/product.validator.js";
 
 export const getAllProducts = async (req: Request, res: Response) => {
-  // 1. Validate Query Params
   const query = getProductsQuerySchema.parse(req.query);
-
-  // 2. Fetch using robust Service Logic
-  const result = await productsService.getProducts(query);
-
-  // 3. Return Standard Response (Service now returns formatted { data, meta })
-  res
-    .status(200)
-    .json(successResponse(result, "Products fetched successfully"));
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  const { data, pagination, meta } = await productsService.getProducts(query);
+  res.status(200).json({
+    ...paginatedResponse(data, pagination, "Products fetched successfully"),
+    meta,
+  });
 };
 
 export const getProductById = async (req: Request, res: Response) => {

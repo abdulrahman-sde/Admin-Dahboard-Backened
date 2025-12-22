@@ -4,20 +4,16 @@ import { successResponse, paginatedResponse } from "../../utils/response.js";
 import {
   createCategorySchema,
   updateCategorySchema,
-  categoryQuerySchema,
-} from "../../validators/category.validator.js";
+} from "../../utils/validators/category.validator.js";
 import { ValidationError } from "../../utils/errors.js";
-
-/**
- * Category Controller
- */
+import requestIpAlt from "request-ip"; // TEMPORARILY COMMENTED
+import { getNormalizedHeaders } from "../../utils/header.utils.js";
 
 export const getAllCategories = async (
   req: Request,
   res: Response
 ): Promise<void> => {
   const result = await categoryService.getAllCategories();
-
   res.json(successResponse(result, "Categories retrieved successfully"));
 };
 

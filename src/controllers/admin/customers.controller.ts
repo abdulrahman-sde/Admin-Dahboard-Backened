@@ -5,13 +5,10 @@ import {
   getCustomersQuerySchema,
   updateCustomerSchema,
   createCustomerSchema,
-} from "../../validators/customer.validator.js";
+} from "../../utils/validators/customer.validator.js";
 
 import { ValidationError } from "../../utils/errors.js";
 
-/**
- * List Customers (Admin)
- */
 export const listCustomers = async (req: Request, res: Response) => {
   const query = getCustomersQuerySchema.parse(req.query);
   const { data, pagination, meta } = await customerService.getCustomers(query);
@@ -22,9 +19,6 @@ export const listCustomers = async (req: Request, res: Response) => {
   });
 };
 
-/**
- * Create Customer
- */
 export const createCustomer = async (req: Request, res: Response) => {
   const body = createCustomerSchema.parse(req.body);
   const customer = await customerService.createCustomer(body);
